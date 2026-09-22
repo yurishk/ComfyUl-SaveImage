@@ -13,6 +13,7 @@
       "save_mode": {"name": "Save Mode"},
       "manual_model": {"name": "Model Source"},
       "embed_workflow": {"name": "Embed Workflow"},
+      "high_quality_compression": {"name": "High-Quality Compression"},
       "counter_digits": {"name": "Counter Digits"},
       "png_compression": {"name": "PNG Compression"},
       "variable_overrides": {"name": "Variable Overrides"},

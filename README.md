@@ -6,7 +6,7 @@ English | [简体中文](#简体中文)
 
 A visual, template-driven image saver for ComfyUI. It previews the final destination before execution and keeps folder and filename rules in one compact node.
 
-![Smart Save Image](https://sywb.top/Staticfiles/pic/SmartSaveImage.png)
+![Smart Save Image](./pic/SmartSaveImage.png)
 
 ## Features
 
@@ -57,6 +57,7 @@ Name collision: Auto Number
 ```
 
 PNG compression defaults to level 4, matching ComfyUI's built-in save node. PNG compression is always lossless. WebP is also saved losslessly.
+High-Quality Compression is off by default. When enabled, it allows small visual differences for a smaller PNG, JPEG, or WebP, but keeps the original encoding when the candidate is not smaller or exceeds the visual-difference limit. PNG changes each color channel by at most 2/255 and preserves alpha; JPEG/WebP candidates are checked against the normal save result. File format, dimensions, and workflow metadata stay unchanged. Saving requires an extra encode and may take longer.
 
 ## Installation
 
@@ -94,6 +95,7 @@ Install `smart-save-image` from ComfyUI Manager, or clone this repository into `
 ### 保存行为
 
 - 支持 PNG、JPEG、WebP；PNG 默认压缩等级为 4，与 ComfyUI 自带保存节点一致，且始终无损；WebP 使用无损保存。
+- “高品质压缩”默认关闭。开启后允许极小的视觉差异，仅当候选文件更小且通过误差检查时采用；PNG 每个颜色通道最多变化 2/255，透明度不变。格式、尺寸和工作流元数据保持不变，但额外编码可能增加保存时间。
 - 自动编号不会覆盖已有文件；覆盖模式也会保证批量图片互不覆盖。
 - PNG 使用 ComfyUI 原生元数据字段；关闭“嵌入工作流”后不写入生成信息。
 - 保存到 `output`、`input`、`temp` 时直接使用对应预览类型；其他绝对目录使用临时预览。

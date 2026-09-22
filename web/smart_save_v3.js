@@ -5,6 +5,7 @@ import {
   collectConnectedPreviewValues,
 } from "./read_only_prompt.mjs?v=3";
 import { slotPositionChanged } from "./layout_state.mjs?v=1";
+import { migrateWorkflowWidgets } from "./widget_layout.mjs?v=1";
 import {
   KNOWN_VARIABLE_KEYS,
   createVariableItem,
@@ -16,7 +17,7 @@ import {
 } from "./variable_config.mjs?v=3";
 
 const NODE_NAME = "SmartSaveImage";
-const CSS_HREF = new URL("./smart_save.css?v=3", import.meta.url).href;
+const CSS_HREF = new URL("./smart_save.css?v=4", import.meta.url).href;
 let variableOptionsPromise = null;
 
 function fetchVariableOptions() {
@@ -43,6 +44,7 @@ const MANAGED_WIDGETS = [
   "counter_digits",
   "png_compression",
   "variable_overrides",
+  "high_quality_compression",
 ];
 
 // 占位符说明（分组展示，点击插入到当前聚焦的模板输入框）
@@ -532,7 +534,20 @@ function buildPanel(node) {
   embedBox.checked = widgetValue(node, "embed_workflow", true) !== false;
   embedBox.onchange = () => setWidget(node, "embed_workflow", embedBox.checked);
   embedLabel.append(embedBox, document.createTextNode(tr(" 嵌入工作流", " Embed Workflow")));
-  optGrid.append(embedLabel);
+  const saveOptions = el("div", "ssi-save-options");
+  saveOptions.append(embedLabel);
+
+  const optimizeLabel = el("label", "ssi-check");
+  optimizeLabel.title = tr(
+    "允许极小的颜色差异换取更小的文件；只在文件更小时采用，默认关闭",
+    "Allow tiny color differences for smaller files; only use when smaller. Off by default.",
+  );
+  const optimizeBox = el("input");
+  optimizeBox.type = "checkbox";
+  optimizeBox.checked = widgetValue(node, "high_quality_compression", false) === true;
+  optimizeBox.onchange = () => setWidget(node, "high_quality_compression", optimizeBox.checked);
+  optimizeLabel.append(optimizeBox, document.createTextNode(tr(" 高品质压缩", " High-Quality Compression")));
+  saveOptions.append(optimizeLabel);
 
   // ---- 预览区 ----
   const previewBox = el("div", "ssi-preview");
@@ -548,7 +563,7 @@ function buildPanel(node) {
   const statusLine = el("div", "ssi-status", "");
   previewBox.append(previewHead, pathLine, fileLine, ctxLine, statusLine);
 
-  root.append(rootRow, customRootWrap, folderRow, nameRow, previewBox, palette, overrides, modelRow, optGrid);
+  root.append(rootRow, customRootWrap, folderRow, nameRow, previewBox, palette, overrides, modelRow, optGrid, saveOptions);
 
   function syncFormat() {
     compressionWrap.style.display = fmtSelect.value === "png" ? "flex" : "none";
@@ -579,6 +594,7 @@ function buildPanel(node) {
     modeSelect.value = widgetValue(node, "save_mode", "save_and_preview");
     digitsInput.value = widgetValue(node, "counter_digits", 3);
     embedBox.checked = widgetValue(node, "embed_workflow", true) !== false;
+    optimizeBox.checked = widgetValue(node, "high_quality_compression", false) === true;
     variableItems = parseVariableConfig(widgetValue(node, "variable_overrides", ""));
     if (variableItems.some((item) => variableInputType(item.key) !== null)) overrides.open = true;
     renderVariableItems();
@@ -675,8 +691,15 @@ function buildPanel(node) {
   }
 
   node.__ssi_refresh = () => {
+    for (const name of MANAGED_WIDGETS) hideWidget(node, name);
     syncFromWidgets();
+    requestAnimationFrame(fitNodeToPanel);
     runPreview();
+  };
+
+  node.__ssi_syncLayout = () => {
+    for (const name of MANAGED_WIDGETS) hideWidget(node, name);
+    requestAnimationFrame(fitNodeToPanel);
   };
 
   function panelContentHeight() {
@@ -776,6 +799,7 @@ function buildPanel(node) {
     renderVariableItems();
   });
   requestAnimationFrame(() => {
+    node.__ssi_syncLayout();
     node.setSize([Math.max(node.size[0], 420), Math.max(node.size[1], 500)]);
     requestAnimationFrame(fitNodeToPanel);
     runPreview();
@@ -825,10 +849,18 @@ app.registerExtension({
 
     const configure = nodeType.prototype.configure;
     nodeType.prototype.configure = function () {
-      const result = configure?.apply(this, arguments);
+      const args = [...arguments];
+      if (args[0]?.widgets_values) {
+        args[0] = { ...args[0], widgets_values: migrateWorkflowWidgets(args[0].widgets_values) };
+      }
+      const result = configure?.apply(this, args);
       requestAnimationFrame(() => this.__ssi_refresh?.());
       return result;
     };
+  },
+  nodeCreated(node) {
+    if ((node.comfyClass || node.type) !== NODE_NAME) return;
+    node.__ssi_syncLayout?.();
   },
   loadedGraphNode(node) {
     if ((node.comfyClass || node.type) !== NODE_NAME) return;

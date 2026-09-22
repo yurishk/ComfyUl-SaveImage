@@ -40,7 +40,7 @@ Repository = "https://github.com/yurishk/ComfyUl-SaveImage"
 [tool.comfy]
 PublisherId = "yurishk"
 DisplayName = "Smart Save Image"
-Icon = "https://sywb.top/Staticfiles/pic/SmartSaveImage-preview.png"
+Icon = "https://raw.githubusercontent.com/yurishk/ComfyUl-SaveImage/main/pic/SmartSaveImage-preview.png"
 
 [tool.setuptools.package-data]
 "*" = ["*.*"]

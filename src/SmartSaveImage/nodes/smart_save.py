@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 from PIL.PngImagePlugin import PngInfo
 
 import folder_paths
@@ -719,6 +719,10 @@ class SmartSaveImage:
                     "multiline": True,
                     "tooltip": "当前保存节点独立使用的模板变量覆盖与自定义变量。",
                 }),
+                "high_quality_compression": ("BOOLEAN", {
+                    "default": False,
+                    "tooltip": "视觉近似无损压缩：允许极小的颜色差异，仅在文件更小时采用；默认关闭。",
+                }),
                 "model_input": (ANY, {
                     "forceInput": True,
                     "tooltip": "可连接模型对象或模型名称；连接后优先于手动模型来源。",
@@ -803,9 +807,26 @@ class SmartSaveImage:
         array = np.clip(array * 255.0, 0, 255).astype(np.uint8)
         return Image.fromarray(array)
 
+    @staticmethod
+    def _near_lossless_png(image: Image.Image) -> Image.Image:
+        pixels = np.asarray(image)
+        rounded = ((pixels.astype(np.uint16) + 2) // 4 * 4).clip(0, 255).astype(np.uint8)
+        if image.mode == "RGBA":
+            rounded[:, :, 3] = pixels[:, :, 3]
+        return Image.fromarray(rounded, mode=image.mode)
+
+    @staticmethod
+    def _visually_close(first_path: str, second_path: str) -> bool:
+        with Image.open(first_path) as first, Image.open(second_path) as second:
+            if first.size != second.size:
+                return False
+            difference = ImageChops.difference(first.convert("RGB"), second.convert("RGB"))
+            rms = ImageStat.Stat(difference).rms
+        return sum(channel ** 2 for channel in rms) / len(rms) <= 16
+
     @classmethod
     def _save_one(cls, image, path, file_format, quality, png_compression,
-                  prompt, extra_pnginfo, ctx, embed):
+                  prompt, extra_pnginfo, ctx, embed, high_quality_compression=False):
         pil = cls._tensor_to_image(image)
         pil_format = {"png": "PNG", "jpeg": "JPEG", "webp": "WEBP"}.get(file_format, "PNG")
         kwargs: dict[str, Any] = {}
@@ -824,17 +845,37 @@ class SmartSaveImage:
 
         os.makedirs(os.path.dirname(path), exist_ok=True)
         temp_path = ""
+        optimized_path = ""
         try:
             with tempfile.NamedTemporaryFile(prefix=".smartsave-", suffix=cls._extension(file_format),
                                              dir=os.path.dirname(path), delete=False) as handle:
                 temp_path = handle.name
             pil.save(temp_path, format=pil_format,
                      **{k: v for k, v in kwargs.items() if v is not None})
+            if high_quality_compression:
+                optimized_kwargs = dict(kwargs)
+                optimized_image = pil
+                if file_format == "png":
+                    optimized_image = cls._near_lossless_png(pil)
+                elif file_format == "webp":
+                    optimized_kwargs.update(lossless=False, quality=95, method=3)
+                else:
+                    optimized_kwargs["quality"] = min(kwargs["quality"], 90)
+                with tempfile.NamedTemporaryFile(prefix=".smartsave-", suffix=cls._extension(file_format),
+                                                 dir=os.path.dirname(path), delete=False) as handle:
+                    optimized_path = handle.name
+                optimized_image.save(optimized_path, format=pil_format,
+                                     **{k: v for k, v in optimized_kwargs.items() if v is not None})
+                if (os.path.getsize(optimized_path) < os.path.getsize(temp_path)
+                        and (file_format == "png" or cls._visually_close(temp_path, optimized_path))):
+                    temp_path, optimized_path = optimized_path, temp_path
             os.replace(temp_path, path)
             temp_path = ""
         finally:
             if temp_path and os.path.exists(temp_path):
                 os.remove(temp_path)
+            if optimized_path and os.path.exists(optimized_path):
+                os.remove(optimized_path)
 
     @staticmethod
     def _unique_path(path: str, overwrite: bool, digits: int) -> str:
@@ -881,6 +922,7 @@ class SmartSaveImage:
                     file_format, quality, collision_mode, save_mode,
                     manual_model="auto", embed_workflow=True, counter_digits=3, png_compression=4,
                     variable_overrides=EMPTY_VARIABLE_CONFIG, model_input=MISSING,
+                    high_quality_compression=False,
                     prompt=None, extra_pnginfo=None, unique_id=None, **dynamic_inputs):
 
         if save_mode == self.MODE_PREVIEW_ONLY:
@@ -915,7 +957,7 @@ class SmartSaveImage:
 
             self._save_one(
                 image, path, file_format, quality, png_compression,
-                prompt, extra_pnginfo, ctx, embed_workflow)
+                prompt, extra_pnginfo, ctx, embed_workflow, high_quality_compression)
 
             ui_image = self._ui_image(path)
             if ui_image:

@@ -331,6 +331,14 @@
   min-height: 30px;
 }
 
+.ssi-save-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  min-height: 30px;
+}
+
 /* 预览区 */
 .ssi-preview {
   display: flex;

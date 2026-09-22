@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import torch
-from PIL import Image
+from PIL import Image, ImageChops
 
 pytest.importorskip("folder_paths")
 
@@ -390,6 +390,84 @@ def test_png_compression_defaults_to_comfyui_save_image_level():
     assert config["default"] == 4
     assert config["min"] == 0
     assert config["max"] == 9
+
+
+def test_high_quality_compression_defaults_to_off():
+    optional = SmartSaveImage.INPUT_TYPES()["optional"]
+    config = optional["high_quality_compression"]
+
+    assert config[0] == "BOOLEAN"
+    assert config[1]["default"] is False
+    assert list(optional).index("high_quality_compression") == list(optional).index("variable_overrides") + 1
+
+
+@pytest.mark.parametrize("file_format", ["png", "jpeg", "webp"])
+def test_high_quality_compression_limits_visual_change_and_never_grows_file(tmp_path, file_format):
+    image = torch.rand((96, 96, 3), generator=torch.Generator().manual_seed(17))
+    suffix = SmartSaveImage._extension(file_format)
+    baseline = tmp_path / f"baseline{suffix}"
+    optimized = tmp_path / f"optimized{suffix}"
+    options = (file_format, 95, 4, None, None, {}, False)
+
+    SmartSaveImage._save_one(image, str(baseline), *options)
+    SmartSaveImage._save_one(image, str(optimized), *options, high_quality_compression=True)
+
+    assert optimized.stat().st_size <= baseline.stat().st_size
+    with Image.open(baseline) as first, Image.open(optimized) as second:
+        assert first.size == second.size
+        assert first.info == second.info
+        if file_format == "png":
+            assert max(high for _low, high in ImageChops.difference(first, second).getextrema()) <= 2
+        else:
+            assert SmartSaveImage._visually_close(str(baseline), str(optimized))
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted([baseline.name, optimized.name])
+
+
+def test_high_quality_compression_reduces_png_size_with_small_color_changes(tmp_path):
+    image = torch.rand((128, 128, 3), generator=torch.Generator().manual_seed(18))
+    baseline = tmp_path / "baseline.png"
+    optimized = tmp_path / "optimized.png"
+    options = ("png", 95, 4, {"1": {"class_type": "KSampler", "inputs": {}}},
+               {"workflow": {"nodes": []}}, {}, True)
+
+    SmartSaveImage._save_one(image, str(baseline), *options)
+    SmartSaveImage._save_one(image, str(optimized), *options, high_quality_compression=True)
+
+    assert optimized.stat().st_size < baseline.stat().st_size
+    with Image.open(baseline) as first, Image.open(optimized) as second:
+        assert max(high for _low, high in ImageChops.difference(first, second).getextrema()) <= 2
+        assert first.info == second.info
+
+
+def test_high_quality_png_preserves_alpha(tmp_path):
+    image = torch.rand((96, 96, 4), generator=torch.Generator().manual_seed(19))
+    path = tmp_path / "alpha.png"
+
+    SmartSaveImage._save_one(image, str(path), "png", 95, 4, None, None, {}, False, True)
+
+    with Image.open(path) as saved:
+        assert saved.mode == "RGBA"
+        expected_alpha = SmartSaveImage._tensor_to_image(image).getchannel("A")
+        assert saved.getchannel("A").tobytes() == expected_alpha.tobytes()
+
+
+@pytest.mark.parametrize("file_format", ["jpeg", "webp"])
+def test_high_quality_compression_reduces_smooth_image_size(tmp_path, file_format):
+    axis = torch.linspace(0, 1, 256)
+    x, y = torch.meshgrid(axis, axis, indexing="ij")
+    gradient = torch.stack((x, y, (x + y) / 2), dim=-1)
+    noise = torch.rand((256, 256, 3), generator=torch.Generator().manual_seed(20))
+    image = (gradient + (noise - 0.5) * 0.04).clamp(0, 1)
+    suffix = SmartSaveImage._extension(file_format)
+    baseline = tmp_path / f"baseline{suffix}"
+    optimized = tmp_path / f"optimized{suffix}"
+    options = (file_format, 95, 4, None, None, {}, False)
+
+    SmartSaveImage._save_one(image, str(baseline), *options)
+    SmartSaveImage._save_one(image, str(optimized), *options, high_quality_compression=True)
+
+    assert optimized.stat().st_size < baseline.stat().st_size
+    assert SmartSaveImage._visually_close(str(baseline), str(optimized))
 
 
 def test_png_compression_changes_size_without_changing_pixels(tmp_path):

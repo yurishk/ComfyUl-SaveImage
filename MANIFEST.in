@@ -4,6 +4,7 @@ include README.md
 recursive-include src *.py
 recursive-include web *.js *.mjs *.css
 recursive-include locales *.json
+recursive-include pic *.png
 
 recursive-exclude * __pycache__
 recursive-exclude * *.py[co]
