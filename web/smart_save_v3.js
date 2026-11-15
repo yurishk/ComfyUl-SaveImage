@@ -293,19 +293,13 @@ function buildPanel(node) {
   function syncVariableInputs() {
     syncingInputs = true;
     try {
-      const desired = variableItems.flatMap((item) => {
+      // The graph can restore its links before the controls have read the saved widget.
+      for (const item of variableItems) {
         const type = variableInputType(item.key);
-        return type ? [{ name: variableInputName(item.id), type }] : [];
-      });
-      const desiredNames = new Set(desired.map((item) => item.name));
-      const obsolete = (node.inputs || [])
-        .filter((input) => input.name.startsWith("variable_") && !desiredNames.has(input.name))
-        .map((input) => input.name);
-      for (const name of obsolete) removeInput(node, name);
-      for (const item of desired) {
-        let input = getInput(node, item.name);
-        if (!input) input = node.addInput(item.name, item.type);
-        input.type = item.type;
+        if (!type) continue;
+        const name = variableInputName(item.id);
+        const input = getInput(node, name) ?? node.addInput(name, type);
+        input.type = type;
         input.label = " ";
         input.localized_name = " ";
       }
@@ -440,12 +434,14 @@ function buildPanel(node) {
       removeButton.onclick = () => {
         variableItems = variableItems.filter((candidate) => candidate.id !== item.id);
         persistVariableItems();
+        removeInput(node, inputName);
         renderVariableItems();
       };
 
       typeSelect.onchange = () => {
         item.key = typeSelect.value === "__custom__" ? nextCustomKey() : typeSelect.value;
         persistVariableItems();
+        if (!variableInputType(item.key)) removeInput(node, inputName);
         renderVariableItems();
       };
 
@@ -769,13 +765,6 @@ function buildPanel(node) {
       });
     }
     return result;
-  };
-
-  const onSerialize = node.onSerialize;
-  node.onSerialize = function () {
-    const configWidget = getWidget(node, "variable_overrides");
-    if (configWidget) configWidget.value = serializeVariableConfig(variableItems);
-    return onSerialize?.apply(this, arguments);
   };
 
   const onDrawForeground = node.onDrawForeground;

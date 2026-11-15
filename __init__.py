@@ -2,7 +2,7 @@
 
 __author__ = "kj"
 __email__ = "2990346238@qq.com"
-__version__ = "2.2.2"
+__version__ = "2.2.3"
 
 from .src.SmartSaveImage import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
